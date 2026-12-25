@@ -1,13 +1,16 @@
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
-import { CLIENT_DIST, FREE_ONLY, IS_VERCEL, PORT, getConfig, isConfigured } from './config.mjs'
+import { CLIENT_DIST, FREE_ONLY, IS_VERCEL, PORT, envValue, getConfig, isConfigured } from './config.mjs'
 import { getUsageReport } from './usage.mjs'
 import { routeLLM, routeResearch } from './router.mjs'
 import { runPipeline } from './agents.mjs'
 import { appendMessages, createSession, getSession, listSessions } from './store.mjs'
 import { listWorkspaceFiles, proposeOrWriteFile, readWorkspaceFile, staticFile } from './tools.mjs'
 import { callFirecrawl, callGitHub } from './providers.mjs'
+
+const SUPABASE_READY = Boolean(envValue('SUPABASE_URL') && envValue('SUPABASE_SECRET_KEY'))
+const SUPABASE_STATUS = SUPABASE_READY ? 'connected' : 'optional'
 
 const LOCAL_ORIGINS = new Set([
   'http://127.0.0.1:5173',
@@ -124,7 +127,7 @@ export async function handleRequest(req, res) {
         configuredProviders: providers,
         agentCount: 4,
         mode: providers.length ? 'live' : 'preview',
-        supabase: 'postponed',
+        supabase: SUPABASE_STATUS,
       })
     }
 
@@ -156,7 +159,7 @@ export async function handleRequest(req, res) {
         tools,
         routes: sampleRoutes,
         research: routeResearch('', { cfg }),
-        supabase: { status: 'postponed' },
+        supabase: { status: SUPABASE_STATUS },
       })
     }
 

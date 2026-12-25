@@ -20,8 +20,11 @@ import {
   FolderOpen,
   HardDrive,
   House,
+  Download,
   LayoutDashboard,
   LayoutTemplate,
+  LogIn,
+  LogOut,
   Menu,
   MessageCircle,
   MessageSquare,
@@ -34,6 +37,8 @@ import {
   Send,
   Settings,
   ShieldCheck,
+  Smartphone,
+  User,
   Sparkles,
   Sun,
   Terminal,
@@ -47,7 +52,17 @@ import type { Page, ChatMessage } from './types'
 import { fetchHealth, runAgents, type ProviderStatus, type RouteEvent, type StreamEvent } from './api/client'
 import { getMascot, type MascotState } from './config/mascots'
 import { createId } from './utils/helpers'
+import { useInstallPrompt } from './pwa'
+import {
+  consumeAuthHash,
+  getAuthUser,
+  loadChatSessions,
+  saveChatSession,
+  type AuthUser,
+  type SavedChat,
+} from './lib/supabase'
 import { Mascot } from './components/Mascot'
+import { AuthModal } from './components/AuthModal'
 import {
   PillTabs,
   SoftProgress,
@@ -124,8 +139,13 @@ const SIDEBAR_GROUPS = ['MAIN', 'DEVELOPMENT', 'KNOWLEDGE', 'SYSTEM']
    MAIN APPLICATION
 ====================================================== */
 
+function initialPage(): Page {
+  const view = new URLSearchParams(window.location.search).get('view')
+  return view && view in PAGE_TITLES ? (view as Page) : 'home'
+}
+
 export default function App() {
-  const [activePage, setActivePage] = useState<Page>('home')
+  const [activePage, setActivePage] = useState<Page>(initialPage)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [darkMode, setDarkMode] = useState(false)
@@ -138,6 +158,10 @@ export default function App() {
   const [attachmentNames, setAttachmentNames] = useState<string[]>([])
   const [toast, setToast] = useState('')
   const [showProjectMenu, setShowProjectMenu] = useState(false)
+  const { canInstall, standalone, install } = useInstallPrompt()
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null)
+  const [authModalOpen, setAuthModalOpen] = useState(false)
+  const [savedChats, setSavedChats] = useState<SavedChat[]>([])
 
   /* Live multi-agent API state — real SSE events drive mascot & routing UI. */
   const [mascotState, setMascotState] = useState<MascotState>('idle')
@@ -162,6 +186,59 @@ export default function App() {
   const toastTimerRef = useRef<number | undefined>(undefined)
   const abortRef = useRef<AbortController | null>(null)
   const streamingAgentRef = useRef<string | null>(null)
+  const chatIdRef = useRef<string>(createId())
+
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      const fromHash = await consumeAuthHash()
+      const user = fromHash || (await getAuthUser())
+      if (cancelled) return
+      setAuthUser(user)
+      if (user) {
+        const chats = await loadChatSessions(user)
+        if (cancelled) return
+        setSavedChats(chats)
+        if (chats.length && chats[0].messages.length) {
+          chatIdRef.current = chats[0].id
+          setMessages([
+            INITIAL_MESSAGES[0],
+            ...chats[0].messages.map((m) => ({ ...m, streaming: false })),
+          ])
+        }
+      }
+    })()
+    return () => { cancelled = true }
+  }, [])
+
+  useEffect(() => {
+    if (!authUser) return
+    if (!messages.some((m) => m.role === 'user')) return
+    if (messages.some((m) => m.streaming)) return
+    const timer = window.setTimeout(() => {
+      const clean = messages.map((m) => ({
+        id: m.id,
+        role: m.role,
+        agent: m.agent,
+        content: m.content,
+        timestamp: m.timestamp,
+        provider: m.provider || undefined,
+        model: m.model || undefined,
+        task: m.task,
+      }))
+      const title = messages.find((m) => m.role === 'user')?.content.slice(0, 42) || 'New chat'
+      saveChatSession(authUser, {
+        id: chatIdRef.current,
+        title,
+        messages: clean,
+        updatedAt: new Date().toISOString(),
+      })
+        .then(() => loadChatSessions(authUser))
+        .then(setSavedChats)
+        .catch(() => {})
+    }, 700)
+    return () => window.clearTimeout(timer)
+  }, [messages, authUser])
 
   useEffect(() => {
     fetchHealth()
@@ -195,6 +272,7 @@ export default function App() {
       setShowNotifications(false)
       setShowProjectMenu(false)
       setMobileMenuOpen(false)
+      setAuthModalOpen(false)
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
@@ -427,6 +505,7 @@ export default function App() {
     abortRef.current?.abort()
     setIsRunning(false)
     setMascotState('idle')
+    chatIdRef.current = createId()
     setMessages(INITIAL_MESSAGES)
     setChatInput('')
     setAttachmentNames([])
@@ -434,6 +513,20 @@ export default function App() {
     setSessionId(undefined)
     setStatusLabel(serverStatus?.mode === 'live' ? 'Ready for your next task' : 'Free preview mode · add an API key')
     navigate('chat')
+  }
+
+  const loadSavedChat = (chat: SavedChat) => {
+    abortRef.current?.abort()
+    setIsRunning(false)
+    setMascotState('idle')
+    chatIdRef.current = chat.id
+    setMessages([
+      INITIAL_MESSAGES[0],
+      ...chat.messages.map((m) => ({ ...m, streaming: false })),
+    ])
+    setRoutes([])
+    navigate('chat')
+    scrollChatToBottom()
   }
 
   const activeTab =
@@ -454,12 +547,10 @@ export default function App() {
           </button>
 
           <button className="brand-button" onClick={() => navigate('home')}>
-            <Mascot
-              state="idle"
-              size="xs"
-              rounded="circle"
-              animated={false}
-              showSparkles={false}
+            <img
+              className="brand-avatar"
+              src="/images/pompom-avatar.jpg"
+              alt="pompom.ai avatar"
             />
             <span className="brand-name">
               pompom<span>.ai</span>
@@ -559,8 +650,17 @@ export default function App() {
             {darkMode ? <Sun size={17} /> : <Moon size={17} />}
           </button>
 
-          <button className="profile-avatar" title="Pompom profile" aria-label="Pompom profile">
-            P
+          <button
+            className={`profile-avatar ${authUser ? 'profile-photo' : 'profile-login'}`}
+            title={authUser ? `${authUser.email} · click for account` : 'Log in to save chats'}
+            aria-label={authUser ? 'Account' : 'Log in'}
+            onClick={() => setAuthModalOpen(true)}
+          >
+            {authUser ? (
+              <img src="/images/pompom-avatar.jpg" alt="Account avatar" />
+            ) : (
+              <LogIn size={15} />
+            )}
           </button>
         </div>
       </header>
@@ -689,6 +789,28 @@ export default function App() {
                     <small>{messages.length} messages</small>
                   </span>
                 </button>
+                {authUser && savedChats.length > 0 && (
+                  <>
+                    <div className="sidebar-group-title" style={{ paddingTop: 6 }}>
+                      SAVED CHATS
+                    </div>
+                    {savedChats.slice(0, 6).map((chat) => (
+                      <button
+                        type="button"
+                        key={chat.id}
+                        className={`sidebar-list-item sidebar-chat-item ${chat.id === chatIdRef.current ? 'active' : ''}`}
+                        onClick={() => loadSavedChat(chat)}
+                        title={chat.title}
+                      >
+                        <MessageSquare size={15} />
+                        <span className="sidebar-list-text">
+                          <strong>{chat.title}</strong>
+                          <small>{chat.messages.length} messages</small>
+                        </span>
+                      </button>
+                    ))}
+                  </>
+                )}
                 {messages
                   .filter((message) => message.role === 'user')
                   .slice(-2)
@@ -880,6 +1002,11 @@ export default function App() {
               showToast={showToast}
               mascotState={mascotState}
               serverStatus={serverStatus}
+              authUser={authUser}
+              onOpenAuth={() => setAuthModalOpen(true)}
+              canInstall={canInstall}
+              standalone={standalone}
+              onInstall={() => void install()}
             />
           )}
         </main>
@@ -913,6 +1040,23 @@ export default function App() {
           <Check size={16} />
           {toast}
         </div>
+      )}
+
+      {authModalOpen && (
+        <AuthModal
+          user={authUser}
+          onClose={() => setAuthModalOpen(false)}
+          onAuth={(user) => {
+            setAuthUser(user)
+            if (!user) {
+              setSavedChats([])
+              chatIdRef.current = createId()
+            } else {
+              loadChatSessions(user).then(setSavedChats).catch(() => {})
+            }
+          }}
+          onNotify={showToast}
+        />
       )}
     </div>
   )
@@ -1596,12 +1740,22 @@ function GenericPage({
   showToast,
   mascotState,
   serverStatus,
+  authUser,
+  onOpenAuth,
+  canInstall,
+  standalone,
+  onInstall,
 }: {
   page: Page
   navigate: (page: Page) => void
   showToast: (message: string) => void
   mascotState: MascotState
   serverStatus: ProviderStatus | null
+  authUser: AuthUser | null
+  onOpenAuth: () => void
+  canInstall: boolean
+  standalone: boolean
+  onInstall: () => void
 }) {
   const pageInfo: Record<
     Page,
@@ -1767,7 +1921,39 @@ function GenericPage({
                 <div className="provider-status-card">
                   <span className="pill-badge badge-butter">SECURITY</span>
                   <strong>Keys never reach the browser</strong>
-                  <span>Configure env vars locally (.env) or in Vercel Project Settings. Supabase postponed.</span>
+                  <span>Configure env vars locally (.env) or in Vercel Project Settings. Supabase publishable key is browser-safe; secret key stays server-side.</span>
+                </div>
+                <div className="provider-status-card">
+                  <span className="pill-badge badge-lilac">ACCOUNT</span>
+                  <strong>{authUser ? `Signed in as ${authUser.email || 'user'}` : 'Guest mode'}</strong>
+                  <span>
+                    {authUser
+                      ? 'Your chats are saved to Supabase automatically.'
+                      : 'Log in with Supabase to save and sync your chats across devices.'}
+                  </span>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={onOpenAuth}
+                  >
+                    {authUser ? <LogOut size={15} /> : <LogIn size={15} />}
+                    {authUser ? 'Manage account' : 'Log in / Sign up'}
+                  </button>
+                </div>
+                <div className="provider-status-card">
+                  <span className="pill-badge badge-pink">MOBILE APP</span>
+                  <strong>{standalone ? 'Installed as an app' : 'Free installable app'}</strong>
+                  <span>
+                    Android: Chrome menu → Install app. iPhone: Safari Share → Add to Home Screen.
+                  </span>
+                  {canInstall && !standalone && (
+                    <button type="button" className="secondary-button" onClick={onInstall}>
+                      <Smartphone size={15} /> Install pompom.ai
+                    </button>
+                  )}
+                  {!canInstall && !standalone && (
+                    <span className="mono"><Download size={12} /> Works offline after first load</span>
+                  )}
                 </div>
               </div>
             )}
