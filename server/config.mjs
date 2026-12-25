@@ -43,7 +43,7 @@ export const CLIENT_DIST = path.join(ROOT, 'client', 'dist')
 export const DAILY_CAPS = {
   openrouter: 50,
   gemini: 200,
-  groq: 200,
+  groq: 90,
   cloudflare: 150,
   ollama: 10000,
   tavily: 100,
@@ -77,14 +77,14 @@ export function getConfig() {
     },
     gemini: {
       key: envValue('GEMINI_API_KEY', 'Gemini_Api_key', 'GEMINI_KEY'),
-      model: envValue('GEMINI_MODEL') || 'gemini-2.5-flash',
+      model: envValue('GEMINI_MODEL') || 'gemini-3.5-flash-lite',
       kind: 'llm',
       name: 'Google Gemini',
       caps: { reasoning: 2.9, code: 2.7, fast: 2.0, longContext: 3.0 },
     },
     groq: {
       key: envValue('GROQ_API_KEY', 'Groq_Api_key', 'GROQ_KEY'),
-      model: envValue('GROQ_MODEL') || 'llama-3.3-70b-versatile',
+      model: envValue('GROQ_MODEL') || 'openai/gpt-oss-120b',
       kind: 'llm',
       name: 'Groq',
       caps: { reasoning: 2.5, code: 2.4, fast: 3.0, longContext: 1.4 },
