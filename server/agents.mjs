@@ -55,6 +55,14 @@ function chunkText(text, size = 90) {
   return chunks
 }
 
+/** Never echo raw API keys (or Authorization headers) into SSE logs. */
+function safeReason(value) {
+  return String(value || '')
+    .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
+    .replace(/\b(sk-or-v1-|sk-|gsk_|AIza|cf_)[A-Za-z0-9_-]+/g, '[redacted]')
+    .slice(0, 180)
+}
+
 /**
  * Runs the multi-agent pipeline, emitting SSE events through `emit(event, data)`.
  * Each agent is routed independently to the best compatible FREE API.
@@ -208,10 +216,26 @@ export async function runPipeline({
           signal,
           cfg,
         })
+        if (response.provider !== chosen.id) {
+          emit('route', {
+            agent: def.name,
+            task: agentTask,
+            provider: response.provider,
+            providerName: getConfig()[response.provider]?.name || response.provider,
+            model: response.model,
+            reason: `free fallback from ${chosen.id}`,
+            fallback: chain.filter((c) => c.id !== response.provider).map((c) => c.id),
+          })
+        }
         break
       } catch (error) {
-        lastError = error instanceof ProviderError ? error.message : String(error)
+        lastError = safeReason(error instanceof ProviderError ? error.message : String(error))
         if (signal?.aborted) throw error
+        emit('tool', {
+          agent: def.name,
+          tool: 'fallback',
+          output: `${candidate.id} skipped: ${lastError}`,
+        })
       }
     }
 
