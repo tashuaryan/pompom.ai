@@ -52,43 +52,56 @@ export const DAILY_CAPS = {
   github: 500,
 }
 
-export function getConfig() {
+/**
+ * Resolve an env var by canonical name or common alias, ignoring case/punctuation.
+ * Handy when hosting dashboards (e.g. Vercel) create keys like `Gemini_Api_key`
+ * or short names like `tavily` instead of the canonical uppercase form.
+ */
+export function envValue(...names) {
   const env = process.env
+  const wanted = new Set(names.map((n) => n.toLowerCase().replace(/[^a-z0-9]/g, '')))
+  for (const [key, value] of Object.entries(env)) {
+    if (wanted.has(key.toLowerCase().replace(/[^a-z0-9]/g, ''))) return value?.trim() || ''
+  }
+  return ''
+}
+
+export function getConfig() {
   return {
     openrouter: {
-      key: env.OPENROUTER_API_KEY?.trim() || '',
-      model: env.OPENROUTER_MODEL?.trim() || 'openrouter/free',
+      key: envValue('OPENROUTER_API_KEY', 'Openrouter_key', 'OPENROUTER_KEY'),
+      model: envValue('OPENROUTER_MODEL') || 'openrouter/free',
       kind: 'llm',
       name: 'OpenRouter',
       caps: { reasoning: 2.6, code: 2.8, fast: 1.6, longContext: 2.0 },
     },
     gemini: {
-      key: env.GEMINI_API_KEY?.trim() || '',
-      model: env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash',
+      key: envValue('GEMINI_API_KEY', 'Gemini_Api_key', 'GEMINI_KEY'),
+      model: envValue('GEMINI_MODEL') || 'gemini-2.5-flash',
       kind: 'llm',
       name: 'Google Gemini',
       caps: { reasoning: 2.9, code: 2.7, fast: 2.0, longContext: 3.0 },
     },
     groq: {
-      key: env.GROQ_API_KEY?.trim() || '',
-      model: env.GROQ_MODEL?.trim() || 'llama-3.3-70b-versatile',
+      key: envValue('GROQ_API_KEY', 'Groq_Api_key', 'GROQ_KEY'),
+      model: envValue('GROQ_MODEL') || 'llama-3.3-70b-versatile',
       kind: 'llm',
       name: 'Groq',
       caps: { reasoning: 2.5, code: 2.4, fast: 3.0, longContext: 1.4 },
     },
     cloudflare: {
-      accountId: env.CLOUDFLARE_ACCOUNT_ID?.trim() || '',
-      key: env.CLOUDFLARE_API_TOKEN?.trim() || '',
+      accountId: envValue('CLOUDFLARE_ACCOUNT_ID', 'Cloudflare_accountid', 'CF_ACCOUNT_ID'),
+      key: envValue('CLOUDFLARE_API_TOKEN', 'Cloudflare_api_token', 'CLOUDFLARE_TOKEN'),
       model:
-        env.CLOUDFLARE_MODEL?.trim() ||
+        envValue('CLOUDFLARE_MODEL') ||
         '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
       kind: 'llm',
       name: 'Cloudflare Workers AI',
       caps: { reasoning: 1.7, code: 1.6, fast: 2.6, longContext: 1.2 },
     },
     ollama: {
-      url: env.OLLAMA_URL?.trim() || 'http://127.0.0.1:11434',
-      model: env.OLLAMA_MODEL?.trim() || 'qwen2.5-coder:7b',
+      url: envValue('OLLAMA_URL') || 'http://127.0.0.1:11434',
+      model: envValue('OLLAMA_MODEL') || 'qwen2.5-coder:7b',
       key: 'local',
       kind: 'llm',
       name: 'Ollama (local)',
@@ -96,25 +109,25 @@ export function getConfig() {
       optional: true,
     },
     tavily: {
-      key: env.TAVILY_API_KEY?.trim() || '',
+      key: envValue('TAVILY_API_KEY', 'tavily', 'TAVILY_KEY'),
       kind: 'research',
       name: 'Tavily',
       caps: { search: 3.0 },
     },
     exa: {
-      key: env.EXA_API_KEY?.trim() || '',
+      key: envValue('EXA_API_KEY', 'exa', 'EXA_KEY'),
       kind: 'research',
       name: 'Exa',
       caps: { search: 2.7, content: 3.0 },
     },
     firecrawl: {
-      key: env.FIRECRAWL_API_KEY?.trim() || '',
+      key: envValue('FIRECRAWL_API_KEY', 'firecrawl', 'FIRECRAWL_KEY'),
       kind: 'crawl',
       name: 'Firecrawl',
       caps: { crawl: 3.0 },
     },
     github: {
-      key: env.GITHUB_TOKEN?.trim() || '',
+      key: envValue('GITHUB_TOKEN', 'github', 'GITHUB_KEY'),
       kind: 'dev',
       name: 'GitHub',
       caps: { repo: 3.0 },
